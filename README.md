@@ -341,6 +341,14 @@ land in this repo too. Images made through the Flask server are always saved to 
 
 ## 3. Run the Flask server
 
+**On Windows, as a program:** `AetherCanvas.exe` (build it once with `shelluild.bat`; it lands beside `app.py`).
+It's a window (WebView2) round the same Python backend: it makes the Python environment the first time, starts
+ComfyUI (unless it's already running) and `app.py` hidden, shows a loading screen while they start, then the app.
+Closing the window stops what it started. `COMFYUI_DIR`, `COMFYUI_ARGS` and `COMFY_SERVER` work as for `run.bat`;
+logs go to `server.log`, `comfy.log` and `shell.log`.
+
+Or by hand:
+
 ```bash
 # Windows
 run.bat
