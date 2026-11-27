@@ -412,8 +412,26 @@ function layoutCanvases() {
 }
 
 function clearMask() {
+  pushUndo();
   painted = false;
   layoutCanvases();
+}
+
+// Undo: a copy of the mask and its red overlay before each stroke (and before Clear).
+const undoStack = [];
+function pushUndo() {
+  if (!maskCanvas.width) return;
+  undoStack.push({ mask: copyCanvas(maskCanvas), ov: copyCanvas(overlay), painted });
+  if (undoStack.length > 40) undoStack.shift();
+}
+function undoMask() {
+  const u = undoStack.pop();
+  if (!u) return;
+  const { width: w, height: h } = maskCanvas;
+  const m = maskCanvas.getContext("2d"), o = overlay.getContext("2d");
+  m.fillStyle = "#000"; m.fillRect(0, 0, w, h); m.drawImage(u.mask, 0, 0, w, h);
+  o.clearRect(0, 0, w, h); o.drawImage(u.ov, 0, 0, w, h);
+  painted = u.painted;
 }
 
 function strokeTo(e) {
@@ -432,10 +450,14 @@ function strokeTo(e) {
   last = p;
 }
 
-overlay.addEventListener("pointerdown", (e) => { overlay.setPointerCapture(e.pointerId); last = null; strokeTo(e); });
+overlay.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  overlay.setPointerCapture(e.pointerId); last = null; pushUndo(); strokeTo(e);
+});
 overlay.addEventListener("pointermove", (e) => { if (e.buttons) strokeTo(e); });
 overlay.addEventListener("pointerup", () => { last = null; });
 $("clearMask").addEventListener("click", clearMask);
+$("undoMask").addEventListener("click", undoMask);
 $("eraseToggle").addEventListener("click", () => {
   erasing = !erasing;
   $("eraseToggle").classList.toggle("active", erasing);
@@ -448,7 +470,7 @@ let photoBlob = null, photoName = "", history = [];
 function loadPhoto(blob, name, { keepMask = false, remember = false } = {}) {
   if (remember && photoBlob) history.push({ blob: photoBlob, name: photoName });
   photoBlob = blob; photoName = name;
-  if (!keepMask) painted = false;
+  if (!keepMask) { painted = false; undoStack.length = 0; }
   photo = null;
   const url = URL.createObjectURL(blob);
   $("preview").src = url;
@@ -1334,3 +1356,166 @@ richSelect($("videoModel"), (v) => FAMILIES[v]);
 // Open the page named in the URL (#models / #gallery) once everything above exists.
 if (location.hash === "#models" || location.hash === "#gallery") setView(location.hash.slice(1));
 
+
+// ---- the big editor: inpaint / uncrop in a full-screen window -------------------------
+// The tool's own block (brush, sliders...) moves into the left panel and its canvas into the
+// stage, so everything keeps working exactly as in the side panel; Done puts them back.
+(() => {
+  const ed = $("editor"), stage = $("editorStage"), inner = $("editorInner"), tools = $("editorTools");
+  const cursor = $("brushCursor");
+  const KINDS = {
+    inpaint: { title: "Inpaint: paint what to regenerate", block: $("inpaintBlock"), canvas: $("canvasWrap"),
+               size: () => [photoCanvas.width, photoCanvas.height] },
+    uncrop: { title: "Uncrop: set the new border", block: $("uncropBlock"), canvas: $("uncropCanvas"),
+              size: () => [uncropCanvas.width, uncropCanvas.height] },
+  };
+  let kind = null, home = null, zoom = 1, fit = true, panning = false, spaceDown = false, pan = null;
+
+  const panelW = +localStorage.getItem("aether.editorPanelW") || 320;
+  document.documentElement.style.setProperty("--editor-panel", panelW + "px");
+
+  const target = () => KINDS[kind].canvas;
+
+  function setZoom(z, at) {
+    const t = target();
+    const before = at && t.getBoundingClientRect();
+    zoom = Math.max(0.1, Math.min(8, z));
+    t.style.width = Math.round(KINDS[kind].size()[0] * zoom) + "px";
+    $("zoomSlider").value = Math.round(zoom * 100);
+    $("zoomLabel").textContent = Math.round(zoom * 100) + "%";
+    if (before) {  // keep the point under the mouse where it was
+      const rx = (at.clientX - before.left) / before.width, ry = (at.clientY - before.top) / before.height;
+      const after = t.getBoundingClientRect();
+      stage.scrollLeft += after.left + rx * after.width - at.clientX;
+      stage.scrollTop += after.top + ry * after.height - at.clientY;
+    }
+  }
+  function fitZoom() {
+    fit = true;
+    const [w, h] = KINDS[kind].size();
+    if (!w || !h) return;
+    setZoom(Math.min((stage.clientWidth - 48) / w, (stage.clientHeight - 48) / h));
+  }
+  const refresh = () => requestAnimationFrame(() => { if (kind) fit ? fitZoom() : setZoom(zoom); });
+
+  function open(k) {
+    const K = KINDS[k];
+    if (!K.block || K.canvas.hidden) { msg.textContent = "Choose a photo first."; return; }
+    kind = k;
+    home = { blockParent: K.block.parentNode, blockNext: K.block.nextSibling,
+             canvasParent: K.canvas.parentNode, canvasNext: K.canvas.nextSibling };
+    tools.append(K.block);
+    inner.append(K.canvas);
+    $("editorTitle").textContent = K.title;
+    $("maskOpacityRow").hidden = k !== "inpaint";
+    $("editorKeys").textContent = k === "inpaint"
+      ? "Wheel zoom · Space/middle-drag pan · [ ] brush · E erase · Ctrl+Z undo · Esc done"
+      : "Wheel zoom · Space/middle-drag pan · F fit · 1 actual size · Esc done";
+    ed.dataset.kind = k;
+    ed.hidden = false;
+    document.body.classList.add("editing");
+    requestAnimationFrame(fitZoom);
+  }
+
+  function close() {
+    if (!kind) return;
+    const K = KINDS[kind];
+    K.canvas.style.width = "";
+    home.canvasParent.insertBefore(K.canvas, home.canvasNext);
+    home.blockParent.insertBefore(K.block, home.blockNext);
+    ed.hidden = true; cursor.hidden = true;
+    document.body.classList.remove("editing");
+    kind = null;
+  }
+
+  document.querySelectorAll(".open-editor").forEach((b) => b.addEventListener("click", () => open(b.dataset.editor)));
+  $("canvasWrap").addEventListener("dblclick", () => { if (!kind) open("inpaint"); });
+  $("uncropCanvas").addEventListener("dblclick", () => { if (!kind) open("uncrop"); });
+  $("preview").addEventListener("click", () => { if ($("preview").src) openLightbox($("preview").src); });
+  $("editorDone").addEventListener("click", close);
+
+  // zoom controls
+  $("zoomSlider").addEventListener("input", (e) => { fit = false; setZoom(e.target.value / 100); });
+  $("zoomIn").addEventListener("click", () => { fit = false; setZoom(zoom * 1.25); });
+  $("zoomOut").addEventListener("click", () => { fit = false; setZoom(zoom / 1.25); });
+  $("zoomFit").addEventListener("click", fitZoom);
+  $("zoom100").addEventListener("click", () => { fit = false; setZoom(1); });
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    fit = false;
+    setZoom(zoom * Math.exp(-e.deltaY * 0.0015), e);
+  }, { passive: false });
+  addEventListener("resize", () => { if (kind && fit) fitZoom(); });
+  // sliders in the panel can change the canvas size (uncrop sides, aspect): keep it fitted
+  tools.addEventListener("input", refresh);
+  tools.addEventListener("change", refresh);
+
+  $("maskOpacity").addEventListener("input", (e) => { overlay.style.opacity = e.target.value / 100; });
+
+  // pan: Space + drag, or the middle button (caught before the brush sees it)
+  stage.addEventListener("pointerdown", (e) => {
+    if (!(e.button === 1 || (e.button === 0 && spaceDown))) return;
+    e.preventDefault(); e.stopPropagation();
+    panning = true; pan = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
+    stage.setPointerCapture(e.pointerId); stage.classList.add("panning");
+  }, true);
+  stage.addEventListener("pointermove", (e) => {
+    if (panning) {
+      stage.scrollLeft = pan.l - (e.clientX - pan.x);
+      stage.scrollTop = pan.t - (e.clientY - pan.y);
+    }
+    // the brush circle: the brush slider is in screen pixels, so it is the circle's size as drawn
+    if (kind === "inpaint" && !panning && !spaceDown && e.target === overlay) {
+      const d = +$("brush").value;
+      Object.assign(cursor.style, { width: d + "px", height: d + "px", left: e.clientX - d / 2 + "px", top: e.clientY - d / 2 + "px" });
+      cursor.classList.toggle("erase", erasing);
+      cursor.hidden = false;
+    } else cursor.hidden = true;
+  });
+  stage.addEventListener("pointerup", () => { panning = false; stage.classList.remove("panning"); });
+  stage.addEventListener("pointerleave", () => { cursor.hidden = true; });
+
+  // resizable tool panel
+  $("editorHandle").addEventListener("pointerdown", (e) => {
+    const h = e.currentTarget, x0 = e.clientX, w0 = tools.getBoundingClientRect().width;
+    h.setPointerCapture(e.pointerId); h.classList.add("dragging");
+    const move = (ev) => {
+      const w = Math.max(220, Math.min(640, w0 + ev.clientX - x0));
+      document.documentElement.style.setProperty("--editor-panel", w + "px");
+    };
+    const up = () => {
+      h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.classList.remove("dragging");
+      localStorage.setItem("aether.editorPanelW", Math.round(tools.getBoundingClientRect().width));
+      if (fit) fitZoom();
+    };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up);
+  });
+
+  const typingIn = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "range";
+
+  // keys while the editor is open (not while typing in a field)
+  document.addEventListener("keydown", (e) => {
+    if (!kind) return;
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (typingIn()) return;
+    const brush = $("brush");
+    if (e.key === " ") { e.preventDefault(); spaceDown = true; stage.classList.add("grab"); }
+    else if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undoMask(); }
+    else if (e.key === "[") { brush.value = +brush.value - 5; }
+    else if (e.key === "]") { brush.value = +brush.value + 5; }
+    else if (e.key.toLowerCase() === "e" && kind === "inpaint") { $("eraseToggle").click(); }
+    else if (e.key.toLowerCase() === "f") { fitZoom(); }
+    else if (e.key === "1") { fit = false; setZoom(1); }
+    else if (e.key === "+" || e.key === "=") { fit = false; setZoom(zoom * 1.25); }
+    else if (e.key === "-") { fit = false; setZoom(zoom / 1.25); }
+    else return;
+    e.stopPropagation();
+  }, true);
+  document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = false; stage.classList.remove("grab"); } });
+
+  // Ctrl+Z works in the side panel too, while inpainting
+  document.addEventListener("keydown", (e) => {
+    if (kind || mode !== "inpaint" || !(e.ctrlKey && e.key.toLowerCase() === "z") || typingIn()) return;
+    e.preventDefault(); undoMask();
+  });
+})();

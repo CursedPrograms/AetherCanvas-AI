@@ -329,3 +329,56 @@ main.models-mode > .panel, main.models-mode > .gallery-wrap { display: none; }
 .quick-name { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
 .chip { width: auto; flex: 0 0 auto; padding: 5px 11px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); font-weight: 600; font-size: 0.85rem; cursor: pointer; }
 .chip:hover { border-color: var(--accent, #007bb7); }
+
+/* ---- the big editor (inpaint / uncrop full screen) ---- */
+.open-editor { margin-top: 8px; width: 100%; }
+#canvasWrap, #uncropCanvas { cursor: crosshair; }
+.preview { cursor: zoom-in; }
+body.editing { overflow: hidden; }
+.editor {
+  position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg);
+  --editor-panel: 320px;
+}
+.editor-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.editor-title { font-weight: 700; color: var(--accent2); margin-right: 8px; }
+.editor-bar input[type=range] { width: 160px; }
+.editor-zoom { min-width: 48px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.editor-opacity { display: flex; align-items: center; gap: 6px; margin: 0 0 0 10px; font-size: 13px; color: var(--muted); }
+.editor-opacity input { width: 110px; }
+.editor-keys { margin-left: auto; font-size: 12px; color: var(--muted); }
+.editor-done {
+  padding: 7px 20px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent);
+  color: #fff; font-weight: 700; cursor: pointer;
+}
+.editor-done:hover { background: var(--grad); }
+.editor-main { flex: 1; min-height: 0; display: flex; }
+.editor-tools {
+  width: var(--editor-panel); flex: none; overflow-y: auto; padding: 14px; background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.editor-tools .brush-row { flex-wrap: wrap; }
+.editor-tools .open-editor { display: none; }
+.editor-handle { width: 5px; flex: none; cursor: col-resize; }
+.editor-handle:hover, .editor-handle.dragging { background: var(--accent); }
+.editor-stage { flex: 1; min-width: 0; overflow: auto; background: #111; position: relative; }
+.editor-stage.grab, .editor-stage.grab * { cursor: grab !important; }
+.editor-stage.panning, .editor-stage.panning * { cursor: grabbing !important; }
+.editor-inner { display: flex; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 24px; }
+.editor-inner > .canvas-wrap, .editor-inner > canvas { margin: auto; flex: none; max-width: none; border-radius: 4px; }
+.editor-inner > .canvas-wrap { margin-top: auto; }
+.editor[data-kind=inpaint] #maskOverlay { cursor: none; }
+.editor .canvas-wrap canvas, .editor-inner > canvas { image-rendering: auto; }
+.brush-cursor {
+  position: fixed; z-index: 61; pointer-events: none; border-radius: 50%;
+  border: 1.5px solid #fff; outline: 1px solid #000;
+}
+.brush-cursor.erase { border-style: dashed; }
+.editor-done { width: auto; flex: none; margin: 0 0 0 8px; }
+.editor-bar { flex-wrap: nowrap; }
+.editor-keys { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.editor-tools .brush-row input[type=range] { flex: 1 1 150px; min-width: 120px; }
+.editor-tools .pad-grid { grid-template-columns: 1fr; }
+.editor-tools .pad-grid input[type=range] { width: 100%; }

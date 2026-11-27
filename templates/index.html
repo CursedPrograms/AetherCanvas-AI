@@ -83,11 +83,11 @@
           <button type="button" class="small" id="prevPhoto" hidden>&larr; Previous photo</button>
           <button type="button" class="small" id="clearPhoto" title="Remove the photo">&times;</button>
         </div>
-        <img id="preview" class="preview" alt="" data-modes="edit video pose upscale detail background relight" hidden>
+        <img id="preview" class="preview" alt="" title="Click to see it big" data-modes="edit video pose upscale detail background relight" hidden>
         <div class="hint" data-modes="pose" hidden>A photo of someone in the pose you want. The new picture copies the pose, not the person.</div>
 
-        <div data-modes="inpaint" hidden>
-          <div class="canvas-wrap" id="canvasWrap" hidden>
+        <div data-modes="inpaint" id="inpaintBlock" hidden>
+          <div class="canvas-wrap" id="canvasWrap" hidden title="Double-click for the big editor">
             <canvas id="photoCanvas"></canvas>
             <canvas id="maskOverlay"></canvas>
           </div>
@@ -95,13 +95,16 @@
             <label for="brush">Brush</label>
             <input id="brush" type="range" min="5" max="150" value="40">
             <button type="button" class="small" id="eraseToggle">Erase</button>
+            <button type="button" class="small" id="undoMask" title="Undo the last stroke (Ctrl+Z)">Undo</button>
             <button type="button" class="small" id="clearMask">Clear</button>
           </div>
+          <button type="button" class="small open-editor" data-editor="inpaint" title="Edit in a big window">&#x2922; Big editor</button>
           <div class="hint">Paint over the area to regenerate; everything else is kept exactly.</div>
         </div>
 
-        <div data-modes="uncrop" hidden>
-          <canvas id="uncropCanvas" class="uncrop-canvas" hidden></canvas>
+        <div data-modes="uncrop" id="uncropBlock" hidden>
+          <canvas id="uncropCanvas" class="uncrop-canvas" hidden title="Double-click for the big view"></canvas>
+          <button type="button" class="small open-editor" data-editor="uncrop" title="Edit in a big window">&#x2922; Big editor</button>
           <label for="aspect">Expand to</label>
           <select id="aspect">
             <option value="">Custom (sliders)</option>
@@ -363,6 +366,29 @@
 <div class="lightbox" id="lightbox" hidden>
   <button type="button" class="icon-btn lightbox-close" id="lightboxClose" title="Close (Esc)">&times;</button>
   <img id="lightboxImg" alt="">
+</div>
+
+<!-- the big editor: inpaint / uncrop full screen, tools on the left -->
+<div class="editor" id="editor" hidden>
+  <div class="editor-bar">
+    <span class="editor-title" id="editorTitle">Editor</span>
+    <button type="button" class="small" id="zoomOut" title="Zoom out (-)">&minus;</button>
+    <input type="range" id="zoomSlider" min="10" max="800" step="5" value="100" title="Zoom (mouse wheel)">
+    <button type="button" class="small" id="zoomIn" title="Zoom in (+)">+</button>
+    <span class="editor-zoom" id="zoomLabel">100%</span>
+    <button type="button" class="small" id="zoomFit" title="Fit the window (F)">Fit</button>
+    <button type="button" class="small" id="zoom100" title="Actual pixels (1)">100%</button>
+    <label class="editor-opacity" id="maskOpacityRow">Mask
+      <input type="range" id="maskOpacity" min="10" max="100" value="55"></label>
+    <span class="editor-keys" id="editorKeys">Wheel zoom &middot; Space/middle-drag pan &middot; [ ] brush &middot; E erase &middot; Ctrl+Z undo</span>
+    <button type="button" class="editor-done" id="editorDone" title="Back to the panel (Esc)">Done</button>
+  </div>
+  <div class="editor-main">
+    <aside class="editor-tools" id="editorTools"></aside>
+    <div class="editor-handle" id="editorHandle" title="Drag to resize"></div>
+    <div class="editor-stage" id="editorStage"><div class="editor-inner" id="editorInner"></div></div>
+  </div>
+  <div class="brush-cursor" id="brushCursor" hidden></div>
 </div>
 
 <script src="{{ url_for('static', filename='app.js') }}"></script>
