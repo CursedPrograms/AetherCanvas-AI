@@ -477,6 +477,36 @@ for Generate, a precise instruction for Edit, the masked area's contents for Inp
 camera for Video); **Undo**
 restores what you typed.
 
+**Sliders everywhere:** every number setting is a slider with an editable number next to it. Drag it
+or type the exact value.
+
+**⤢ Big editor** (Inpaint and Uncrop; or double-click the picture) opens the picture full screen,
+with the tools in a resizable left panel:
+- **Zoom:** the mouse wheel zooms at the cursor. There's also a zoom slider, **Fit** (F) and **100%** (1).
+- **Pan:** hold Space and drag, or drag with the middle mouse button.
+- **Brush:** a circle shows its size. `[` and `]` resize it and E switches to erase.
+- **Undo:** Ctrl+Z, also in the side panel.
+- **Mask opacity:** a slider.
+- **Back:** Esc or **Done**.
+
+**Before / after wipe:** click a result made from a photo (Edit, Relight, Inpaint, Uncrop, Background,
+Upscale, Enhance) and the original shows left of a line, the result right of it.
+- Drag on the picture to move the line.
+- Keys **1** wipe, **2** after, **3** before.
+- The photo each job started from is kept in `sources/`, so the wipe still works after a restart.
+
+**Inoculant** (needs [Inoculant](https://github.com/CursedPrograms/Inoculant) installed):
+- **poison** on a result saves `output/inoculated_<name>.png`: a copy with an almost invisible cloak on
+  the faces, against face swaps and face recognition.
+- **Poison every picture I make** does that for every new result automatically.
+- **Cure poison when I load a photo** checks a picture you load for a cloak and washes it off first.
+- Strength, steps, texture, colour, robustness and the cure's JPEG quality, blur and shrink are all sliders.
+- AetherCanvas finds `inoculant-cli.exe` in `%LOCALAPPDATA%\Programs\Inoculant`, or set `INOCULANT_CLI`.
+
+**Languages:** the menu at the top right has English, 日本語, 中文, Español, 한국어, Français, Deutsch,
+Русский, Српски, Afrikaans, Maaya t'aan and Deitsch (packs in `static/lang/`). Prompts, hints and
+model names stay as they are.
+
 ### ✨ Enhance setup (optional)
 
 Install [Ollama](https://ollama.com) and pull a small model:
