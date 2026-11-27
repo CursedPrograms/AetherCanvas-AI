@@ -492,7 +492,7 @@ $("image").addEventListener("change", () => {
   const file = $("image").files[0];
   if (!file) return;
   history = [];
-  loadPhoto(file, file.name);
+  importPhoto(file, file.name);
 });
 
 // Drop a photo onto the picker.
@@ -502,7 +502,7 @@ drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => {
   e.preventDefault(); drop.classList.remove("over");
   const file = [...e.dataTransfer.files].find((f) => f.type.startsWith("image/"));
-  if (file) { history = []; loadPhoto(file, file.name); }
+  if (file) { history = []; importPhoto(file, file.name); }
 });
 
 $("clearPhoto").addEventListener("click", () => {
@@ -702,7 +702,8 @@ function resultCards(j, job) {
     if (isVideo) Object.assign(image, { controls: true, loop: true, muted: true, autoplay: true, playsInline: true });
     else {
       image.alt = "result";
-      image.addEventListener("click", () => openLightbox(img.url));
+      image.addEventListener("click", () => openLightbox(img.url, j.source));
+      if (j.source) image.title = "Click to compare with the original";
     }
     const meta = document.createElement("div");
     meta.className = "meta";
@@ -751,8 +752,12 @@ function resultCards(j, job) {
       const job = newJobId();
       runJob(job, "videofx", `${img.filename} ×2 smooth`, videoFxRequest(blob, img.filename, job, "smooth", 2));
     });
+    const poison = document.createElement("button");
+    poison.type = "button"; poison.className = "link"; poison.textContent = "poison";
+    poison.title = "Save a copy with Inoculant's cloak (against face swaps and face recognition)";
+    poison.addEventListener("click", () => poisonPicture(img.filename, img.url));
     if (isVideo) actions.append(smooth, dl);
-    else actions.append(reuse, up, cut, dl);
+    else actions.append(reuse, up, cut, poison, dl);
     meta.append(seed, actions);
     card.append(close, image, meta);
     return card;
@@ -987,6 +992,8 @@ async function runJob(job, kind, prompt, request) {
     if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
     if (!j.images.length) throw new Error("ComfyUI finished without a result (check its console).");
     card.replaceWith(...resultCards(j, job));
+    if ($("inocAuto").checked && kind !== "video" && kind !== "videofx")
+      for (const img of j.images) if (!img.video) poisonPicture(img.filename, img.url);
   } catch (err) {
     stop();
     card.replaceWith(noteCard("Failed: " + err.message, true, job));
@@ -1009,13 +1016,52 @@ function countGallery() {
 }
 new MutationObserver(countGallery).observe(gallery, { childList: true });
 
-function openLightbox(url) {
+// The lightbox; with a `source` (the picture a result was made from) it is Mimic's before/after
+// wipe, drawn on the picture: the original left of the line, the result right of it.
+// Drag on the picture to move the line; keys 1 wipe, 2 after, 3 before.
+let wipeAt = 0.5, wipeView = 1;
+function setWipe(view) {
+  wipeView = view;
+  const before = $("lightboxBefore"), line = $("wipeLine");
+  const has = !before.hidden || before.dataset.has === "1";
+  before.style.display = view === 2 ? "none" : "";
+  before.style.clipPath = view === 3 ? "none" : `inset(0 ${(1 - wipeAt) * 100}% 0 0)`;
+  line.style.left = wipeAt * 100 + "%";
+  line.hidden = !has || view !== 1;
+  document.querySelectorAll("#wipeBar [data-wipe]").forEach((b) => b.classList.toggle("active", +b.dataset.wipe === view));
+}
+function openLightbox(url, source) {
   $("lightboxImg").src = url;
+  const before = $("lightboxBefore");
+  before.dataset.has = source ? "1" : "";
+  before.hidden = !source;
+  $("wipeBar").hidden = !source;
+  $("wipe").classList.toggle("has-before", !!source);
+  if (source) { before.src = source; wipeAt = 0.5; setWipe(1); }
+  else { before.removeAttribute("src"); $("wipeLine").hidden = true; }
   $("lightbox").hidden = false;
 }
 function closeLightbox() { $("lightbox").hidden = true; $("lightboxImg").src = ""; }
-$("lightbox").addEventListener("click", (e) => { if (e.target !== $("lightboxImg")) closeLightbox(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("lightbox").hidden) closeLightbox(); });
+$("lightbox").addEventListener("click", (e) => { if (e.target === $("lightbox") || e.target === $("lightboxClose")) closeLightbox(); });
+document.addEventListener("keydown", (e) => {
+  if ($("lightbox").hidden) return;
+  if (e.key === "Escape") closeLightbox();
+  else if ($("lightboxBefore").dataset.has === "1" && ["1", "2", "3"].includes(e.key)) setWipe(+e.key);
+});
+document.querySelectorAll("#wipeBar [data-wipe]").forEach((b) => b.addEventListener("click", () => setWipe(+b.dataset.wipe)));
+(() => {
+  const wipe = $("wipe");
+  const move = (e) => {
+    const r = $("lightboxImg").getBoundingClientRect();
+    wipeAt = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    setWipe(1);
+  };
+  wipe.addEventListener("pointerdown", (e) => {
+    if ($("lightboxBefore").dataset.has !== "1") return;
+    e.preventDefault(); wipe.setPointerCapture(e.pointerId); move(e);
+  });
+  wipe.addEventListener("pointermove", (e) => { if (e.buttons && wipe.hasPointerCapture(e.pointerId)) move(e); });
+})();
 
 // Wire a job card's Cancel button and poll its progress. Normally the caller waits on
 // the request itself and swaps the card; for a job `restored` from the server, the
@@ -1204,7 +1250,11 @@ function galleryCard(it) {
   const media = document.createElement(it.video ? "video" : "img");
   media.src = it.video ? it.url + "#t=0.1" : it.url;  // #t: browsers then draw that frame as a thumbnail
   if (it.video) Object.assign(media, { controls: true, loop: true, muted: true, preload: "metadata", playsInline: true });
-  else { media.alt = it.kind; media.loading = "lazy"; media.addEventListener("click", () => openLightbox(it.url)); }
+  else {
+    media.alt = it.kind; media.loading = "lazy";
+    media.addEventListener("click", () => openLightbox(it.url, it.source));
+    if (it.source) media.title = "Click to compare with the original";
+  }
   const meta = document.createElement("div");
   meta.className = "meta";
   const label = document.createElement("span");
@@ -1233,6 +1283,8 @@ function galleryCard(it) {
       if (mode === "generate") setMode("edit");
       loadPhoto(b, it.filename, { remember: true });
     });
+    link("poison", "Save a copy with Inoculant's cloak (against face swaps and face recognition)",
+      () => { setView("studio"); poisonPicture(it.filename, it.url); });
     link("upscale", "Enlarge 2× (Fast)", async () => {
       const job = newJobId(), form = new FormData();
       form.append("image", await blob(), it.filename);
@@ -1356,6 +1408,131 @@ richSelect($("videoModel"), (v) => FAMILIES[v]);
 // Open the page named in the URL (#models / #gallery) once everything above exists.
 if (location.hash === "#models" || location.hash === "#gallery") setView(location.hash.slice(1));
 
+
+// ---- Inoculant: poison results, cure photos on import ---------------------------------
+const INOC_KEYS = ["inocAuto", "inocStrength", "inocSteps", "inocTexture", "inocColour", "inocRobust",
+                   "inocCure", "cureJpeg", "cureBlur", "cureResize"];
+(() => {  // remember the Inoculant settings
+  try {
+    const saved = JSON.parse(localStorage.getItem("aether.inoculant") || "{}");
+    for (const k of INOC_KEYS) if (k in saved) {
+      const el = $(k);
+      if (el.type === "checkbox") el.checked = saved[k]; else el.value = saved[k];
+    }
+  } catch { /* first run */ }
+  const store = () => localStorage.setItem("aether.inoculant", JSON.stringify(Object.fromEntries(
+    INOC_KEYS.map((k) => [k, $(k).type === "checkbox" ? $(k).checked : $(k).value]))));
+  for (const k of INOC_KEYS) $(k).addEventListener("change", store), $(k).addEventListener("input", store);
+})();
+
+fetch("/api/inoculant").then((r) => r.json()).then((j) => {
+  if (!j.available) {
+    $("inocStatus").textContent = "Inoculant isn't installed. Get it from github.com/CursedPrograms/Inoculant to poison and cure pictures here.";
+    $("inocStatus").classList.add("warn");
+  }
+}).catch(() => {});
+
+// A poisoned copy of a result in output/ (inoculated_<name>.png), as a new card that wipes
+// against the clean original so you can see how little the cloak changes.
+async function poisonPicture(filename, originalUrl) {
+  const card = jobCard("Inoculant", filename);
+  card.querySelector(".job-label").textContent = "Poisoning… (a minute or so)";
+  card.querySelector(".job-cancel").hidden = true;
+  addToGallery(card);
+  try {
+    const r = await fetch("/api/inoculant/protect", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename, strength: $("inocStrength").value, steps: $("inocSteps").value,
+        texture: $("inocTexture").value, colour: $("inocColour").value, robustness: $("inocRobust").value }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    const cards = resultCards({ images: [{ filename: j.filename, url: j.url, data: j.url }], seed: null,
+                                source: originalUrl }, null);
+    cards[0].title = j.report;
+    card.replaceWith(...cards);
+    msg.className = ""; msg.textContent = "Poisoned: " + j.filename + ". " + (j.report.split("\n")[1] || "");
+  } catch (err) {
+    card.replaceWith(noteCard("Inoculant failed: " + err.message, true, null));
+  }
+  countGallery();
+}
+
+// Load a photo the user picked, cured of any cloak first when "Cure poison" is on.
+async function importPhoto(file, name) {
+  if (!$("inocCure").checked) return loadPhoto(file, name);
+  msg.className = ""; msg.textContent = "Curing " + name + "…";
+  try {
+    const form = new FormData();
+    form.append("image", file, name);
+    form.append("jpeg", $("cureJpeg").value); form.append("blur", $("cureBlur").value);
+    form.append("resize", $("cureResize").value);
+    const r = await fetch("/api/inoculant/cure", { method: "POST", body: form });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    const blob = await (await fetch(j.data)).blob();
+    loadPhoto(blob, name.replace(/\.[^.]+$/, "") + "_cured.png");
+    msg.textContent = "Cured. " + j.verdict.replace(/\s+/g, " ");
+  } catch (err) {
+    msg.className = "err"; msg.textContent = "Couldn't cure it (" + err.message + "); loaded as it is.";
+    loadPhoto(file, name);
+  }
+}
+
+// ---- every setting is a slider AND an editable number ---------------------------------
+// Number boxes get a slider in front; sliders get a number box after them. Both stay in step,
+// and changes go through the original input so the existing listeners keep working.
+(() => {
+  const pairs = [];
+  const fire = (el) => { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+  const SEED_MAX = 999999999;
+  const form = $("form");
+  for (const num of form.querySelectorAll('input[type="number"]')) {
+    const range = document.createElement("input");
+    range.type = "range";
+    range.min = num.min || 0;
+    range.max = num.max || SEED_MAX;
+    range.step = num.step || 1;
+    range.value = num.value || range.min;
+    range.title = num.title || "";
+    const box = document.createElement("div");
+    box.className = "numslider";
+    num.replaceWith(box);
+    box.append(range, num);
+    range.addEventListener("input", () => { num.value = range.value; fire(num); });
+    num.addEventListener("input", () => { if (num.value !== "") range.value = num.value; });
+    pairs.push([range, num]);
+  }
+  for (const range of form.querySelectorAll('input[type="range"]')) {
+    if (range.closest(".numslider")) continue;
+    const num = document.createElement("input");
+    num.type = "number";
+    num.min = range.min; num.max = range.max; num.step = range.step || 1; num.value = range.value;
+    num.className = "slider-num";
+    const box = document.createElement("div");
+    box.className = "numslider";
+    const parent = range.parentNode;
+    parent.insertBefore(box, range);
+    box.append(range, num);
+    // the old read-only value labels (padLv, dCreativityV...) say the same thing as the box now
+    for (const id of [range.id + "v", range.id + "V"]) if ($(id)) $(id).hidden = true;
+    num.addEventListener("input", () => {
+      if (num.value === "") return;
+      range.value = Math.min(+range.max, Math.max(+range.min, +num.value));
+      fire(range);
+    });
+    range.addEventListener("input", () => { num.value = range.value; });
+    pairs.push([range, num]);
+  }
+  // Code elsewhere sets values directly (seed links, uncrop presets, brush keys): keep the pairs in step.
+  setInterval(() => {
+    for (const [range, num] of pairs) {
+      if (document.activeElement === num || document.activeElement === range) continue;
+      if (num.value !== "" && range.value !== String(+num.value) && num.type === "number" && !num.classList.contains("slider-num")) range.value = num.value;
+      if (num.classList.contains("slider-num") && num.value !== range.value) num.value = range.value;
+    }
+  }, 250);
+})();
 
 // ---- the big editor: inpaint / uncrop in a full-screen window -------------------------
 // The tool's own block (brush, sliders...) moves into the left panel and its canvas into the

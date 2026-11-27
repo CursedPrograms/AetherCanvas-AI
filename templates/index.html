@@ -21,6 +21,7 @@
       <button type="button" class="view-btn" data-view="models">Models</button>
     </div>
     <a href="https://cursedprograms.github.io/AetherCanvas-AI/" target="_blank" rel="noopener" title="The project page on GitHub Pages">Project page &#8599;</a>
+    <select id="langSelect" class="lang-select" title="Language"></select>
   </nav>
   <div id="status"><span class="dot" id="dot"></span><span id="statusText">checking backend…</span></div>
 </header>
@@ -342,6 +343,31 @@
         <div class="hint">LoRAs come from ComfyUI's <code>models/loras</code> (and extra_model_paths). Use one made for the selected model.</div>
       </div>
     </details>
+
+    <details class="section" data-section="inoculant">
+      <summary>Inoculant</summary>
+      <div class="section-body">
+        <div class="hint" id="inocStatus">Inoculant puts an almost invisible cloak on the faces in a picture, against face swaps and face recognition.</div>
+        <label class="check-row"><input type="checkbox" id="inocAuto"> Poison every picture I make</label>
+        <label for="inocStrength">Poison strength</label>
+        <input id="inocStrength" type="range" min="1" max="16" step="0.5" value="4">
+        <label for="inocSteps">Poison steps</label>
+        <input id="inocSteps" type="range" min="5" max="200" step="5" value="40">
+        <label for="inocTexture">Hide in texture</label>
+        <input id="inocTexture" type="range" min="0" max="1" step="0.05" value="0.6">
+        <label for="inocColour">Colour shift</label>
+        <input id="inocColour" type="range" min="0" max="1" step="0.05" value="0.5">
+        <label for="inocRobust">Survives editing</label>
+        <input id="inocRobust" type="range" min="0" max="1" step="0.05" value="0.5">
+        <label class="check-row"><input type="checkbox" id="inocCure"> Cure poison when I load a photo</label>
+        <label for="cureJpeg">Cure: JPEG quality</label>
+        <input id="cureJpeg" type="range" min="10" max="100" step="1" value="75">
+        <label for="cureBlur">Cure: blur</label>
+        <input id="cureBlur" type="range" min="0" max="5" step="0.5" value="0">
+        <label for="cureResize">Cure: shrink to %</label>
+        <input id="cureResize" type="range" min="10" max="100" step="5" value="100">
+      </div>
+    </details>
     <script id="modelsData" type="application/json">{{ families|tojson }}</script>
     <script id="videoNegative" type="application/json">{{ video_negative|tojson }}</script>
 
@@ -365,7 +391,17 @@
 
 <div class="lightbox" id="lightbox" hidden>
   <button type="button" class="icon-btn lightbox-close" id="lightboxClose" title="Close (Esc)">&times;</button>
-  <img id="lightboxImg" alt="">
+  <div class="wipe" id="wipe">
+    <img id="lightboxImg" alt="">
+    <img id="lightboxBefore" class="wipe-before" alt="" hidden>
+    <div class="wipe-line" id="wipeLine" hidden><span class="wipe-tag before">Before</span><span class="wipe-tag after">After</span></div>
+  </div>
+  <div class="wipe-bar" id="wipeBar" hidden>
+    <button type="button" class="small active" data-wipe="1" title="Key 1">Wipe</button>
+    <button type="button" class="small" data-wipe="2" title="Key 2">After</button>
+    <button type="button" class="small" data-wipe="3" title="Key 3">Before</button>
+    <span class="hint">Drag on the picture to move the line</span>
+  </div>
 </div>
 
 <!-- the big editor: inpaint / uncrop full screen, tools on the left -->
@@ -392,5 +428,6 @@
 </div>
 
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='i18n.js') }}"></script>
 </body>
 </html>

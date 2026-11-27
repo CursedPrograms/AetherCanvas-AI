@@ -1,0 +1,2 @@
+# AetherCanvas AI - English (the main language; the text in the page itself)
+_name = English

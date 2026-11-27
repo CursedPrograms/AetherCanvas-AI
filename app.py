@@ -11,7 +11,11 @@ over HTTP, so point COMFY_SERVER at it if it is not on the default port.
 import base64
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 import threading
+import uuid
 import time
 from pathlib import Path
 
@@ -184,15 +188,40 @@ def _save_jobs():
 JOBS = _load_jobs()
 
 
+# The picture each photo job started from, kept for the before/after wipe (sources/<job>.png).
+# Outside output/ so it doesn't show up in the gallery as a result.
+SOURCES_DIR = BASE / "sources"
+SOURCES_DIR.mkdir(exist_ok=True)
+WIPE_KINDS = {"edit", "relight", "inpaint", "uncrop", "background", "upscale", "detail"}
+
+
+def _keep_source(kind, job):
+    """Copy the request's `image` upload to sources/ (and rewind it for the endpoint)."""
+    up = request.files.get("image")
+    if kind not in WIPE_KINDS or not up or not up.filename:
+        return None
+    data = up.read()
+    up.stream.seek(0)
+    ext = Path(up.filename).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        ext = ".png"
+    name = f"{job or uuid.uuid4().hex}{ext}"
+    (SOURCES_DIR / name).write_bytes(data)
+    return f"/sources/{name}"
+
+
 def _run_job(kind, prompt, job, client, call):
     """Run call(on_progress) for one job, record how it ends under JOBS[job]
     and turn it into the endpoint's response."""
+    source = _keep_source(kind, job)
     rec = None
     if job:
         while len(JOBS) >= MAX_JOBS:  # drop the oldest
             JOBS.pop(next(iter(JOBS)))
         rec = JOBS[job] = {"id": job, "client": client or "", "kind": kind,
                            "prompt": prompt, "created": time.time(), "state": "starting"}
+        if source:
+            rec["source"] = source
     def end(**fields):
         if rec:
             rec.update(fields)
@@ -209,6 +238,8 @@ def _run_job(kind, prompt, job, client, call):
         end(state="failed", error=f"Bad parameter: {exc}")
         return jsonify(error=f"Bad parameter: {exc}"), 400
     body = _save(result)
+    if source:
+        body["source"] = source
     end(state="done", result=dict(body, images=[
         {k: v for k, v in img.items() if k != "data"} for img in body["images"]]))
     return jsonify(**body)
@@ -646,7 +677,7 @@ OUTPUT_KINDS = [
     ("Qwen_image_2.1_gguf", "Qwen-Image"), ("Krea2_turbo_gguf", "Krea 2"),
     ("Chroma1_HD_gguf", "Chroma"), ("SDXL", "SDXL"), ("pose_map", "Pose map"),
     ("upscale", "Upscale"), ("enhance", "Enhance"), ("cutout", "Cut out"), ("background_removed", "Video FX"),
-    ("smooth", "Smooth"), ("faceswap", "Face swap"),
+    ("smooth", "Smooth"), ("faceswap", "Face swap"), ("inoculated", "Inoculated"),
 ]
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -671,6 +702,8 @@ def gallery():
     for rec in JOBS.values():
         for img in (rec.get("result") or {}).get("images", []):
             known[img["filename"]] = {"prompt": rec.get("prompt"), "seed": rec["result"].get("seed")}
+            if rec.get("source"):
+                known[img["filename"]]["source"] = rec["source"]
     files = []
     for path in OUTPUT_DIR.rglob("*"):
         name = path.name.lower()
@@ -691,6 +724,102 @@ def gallery():
 @app.route("/output/<path:name>")
 def output(name):
     return send_from_directory(OUTPUT_DIR, name)
+
+
+@app.route("/sources/<path:name>")
+def sources(name):
+    return send_from_directory(SOURCES_DIR, name)
+
+
+# ---- Inoculant: poison a result against face swaps / face recognition, cure a picture on import ----
+# Runs Inoculant's own command line (CursedPrograms/Inoculant), so nothing of it is copied here.
+def _inoculant_cli():
+    env = os.environ.get("INOCULANT_CLI")
+    candidates = [env] if env else []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(str(Path(local) / "Programs" / "Inoculant" / "inoculant-cli.exe"))
+    candidates += [str(BASE.parent / "Inoculant" / "dist" / "Inoculant" / "inoculant-cli.exe"),
+                   r"D:\cc\Inoculant\dist\Inoculant\inoculant-cli.exe",
+                   shutil.which("inoculant-cli") or ""]
+    return next((c for c in candidates if c and Path(c).is_file()), None)
+
+
+def _inoculant(args, timeout=900):
+    cli = _inoculant_cli()
+    if not cli:
+        raise RuntimeError("Inoculant isn't installed. Get it from github.com/CursedPrograms/Inoculant "
+                           "or set INOCULANT_CLI to inoculant-cli.exe.")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    run = subprocess.run([cli, *args], capture_output=True, text=True, timeout=timeout,
+                         cwd=str(Path(cli).parent), creationflags=flags)
+    if run.returncode != 0:
+        raise RuntimeError((run.stderr or run.stdout or "Inoculant failed.").strip().splitlines()[-1])
+    return run.stdout.strip()
+
+
+def _num(form, key, default, lo, hi):
+    try:
+        return min(hi, max(lo, float(form.get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+@app.route("/api/inoculant")
+def inoculant_status():
+    return jsonify(available=bool(_inoculant_cli()))
+
+
+@app.route("/api/inoculant/protect", methods=["POST"])
+def inoculant_protect():
+    """Save a poisoned copy of a result: JSON {filename, strength, steps, texture, colour,
+    robustness}. The copy is output/inoculated_<name>.png; the original stays."""
+    data = request.get_json(force=True, silent=True) or {}
+    name = Path(data.get("filename") or "").name
+    src = OUTPUT_DIR / name
+    if not name or not src.is_file():
+        return jsonify(error="That picture isn't in output/."), 404
+    out_name = f"inoculated_{Path(name).stem}.png"
+    args = ["protect", str(src), str(OUTPUT_DIR / out_name),
+            "--strength", str(_num(data, "strength", 4, 1, 16)),
+            "--steps", str(int(_num(data, "steps", 40, 5, 200))),
+            "--texture", str(_num(data, "texture", 0.6, 0, 1)),
+            "--colour", str(_num(data, "colour", 0.5, 0, 1)),
+            "--robustness", str(_num(data, "robustness", 0.5, 0, 1))]
+    try:
+        report = _inoculant(args)
+    except (RuntimeError, subprocess.TimeoutExpired) as exc:
+        return jsonify(error=str(exc)), 502
+    return jsonify(filename=out_name, url=f"/output/{out_name}", report=report)
+
+
+@app.route("/api/inoculant/cure", methods=["POST"])
+def inoculant_cure():
+    """Inspect an uploaded picture for a cloak and wash it with Inoculant's purifiers.
+    Multipart `image` (+ jpeg, blur, resize). Returns the cured PNG as a data URI and the verdict."""
+    up = request.files.get("image")
+    if not up or not up.filename:
+        return jsonify(error="An image file is required."), 400
+    f = request.form
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / ("in" + (Path(up.filename).suffix.lower() or ".png"))
+        out = Path(tmp) / "cured.png"
+        up.save(src)
+        try:
+            verdict = _inoculant(["inspect", str(src)], timeout=300)
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            verdict = f"(not inspected: {exc})"
+        args = ["purify", str(src), str(out), "--jpeg", str(int(_num(f, "jpeg", 75, 10, 100)))]
+        if _num(f, "blur", 0, 0, 5) > 0:
+            args += ["--blur", str(_num(f, "blur", 0, 0, 5))]
+        if _num(f, "resize", 100, 10, 100) < 100:
+            args += ["--resize", str(int(_num(f, "resize", 100, 10, 100)))]
+        try:
+            _inoculant(args, timeout=300)
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            return jsonify(error=str(exc)), 502
+        data = "data:image/png;base64," + base64.b64encode(out.read_bytes()).decode()
+    return jsonify(data=data, verdict=verdict)
 
 
 if __name__ == "__main__":
