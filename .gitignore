@@ -199,3 +199,8 @@ AetherCanvas.exe
 
 # The picture each photo job started from (for the before/after wipe)
 sources/
+
+# Written by setup_comfy for this PC: the ComfyUI it installed and where it is
+comfyui.txt
+ComfyUI_windows_portable/
+comfyui/

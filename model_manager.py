@@ -17,7 +17,20 @@ import comfy_client
 from model_catalog import BY_ID, CATALOG, LOADERS
 
 MODELS_DIR = Path(os.environ.get("MODELS_DIR", Path(__file__).parent / "models"))
-COMFYUI_DIR = Path(os.environ.get("COMFYUI_DIR", r"C:\cc\ComfyUI"))
+def _comfyui_dir():
+    """Where ComfyUI is: COMFYUI_DIR, else comfyui.txt's dir= line (written by setup_comfy), else C:\\cc\\ComfyUI."""
+    if os.environ.get("COMFYUI_DIR"):
+        return Path(os.environ["COMFYUI_DIR"])
+    try:
+        for line in (Path(__file__).parent / "comfyui.txt").read_text(encoding="utf-8-sig").splitlines():
+            if line.startswith("dir="):
+                return Path(line[4:].strip())
+    except OSError:
+        pass
+    return Path(r"C:\cc\ComfyUI")
+
+
+COMFYUI_DIR = _comfyui_dir()
 CHUNK = 1024 * 1024
 SEGMENTS = int(os.environ.get("DOWNLOAD_CONNECTIONS", 8))
 

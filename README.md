@@ -107,6 +107,7 @@ and saving them under `output/`.
 | `static/style.css`, `static/app.js` | The UI's styles and client logic |
 | `run.bat` / `run.ps1` / `run.sh` | Create the venv and start the server on localhost |
 | `run-lan.bat` | Start the server on the whole LAN (`0.0.0.0`) |
+| `setup_comfy.bat` / `.ps1` / `.sh` | Installs ComfyUI for your graphics card (NVIDIA, AMD, Intel Arc, Apple or none) |
 | `start_comfy.bat` | Starts ComfyUI if it isn't running (called by `run.bat` / `run-lan.bat`) |
 | `extra_model_paths.example.yaml` | Template to point ComfyUI at this repo's `models/` |
 | `workflows/qwen_image_2.1_gguf_t2i.json` | Drag into the ComfyUI UI |
@@ -141,7 +142,13 @@ models installed (steps 1–2 below). Then start the server (step 3).
 
 ## Requirements
 
-- **GPU:** NVIDIA with 6 GB VRAM or more (tested on an RTX 2060 6 GB).
+- **GPU:** 6 GB of VRAM or more, any of:
+  - **NVIDIA** GeForce RTX 20 series or newer, or GTX 10 series and older cards such as the Tesla P100 (tested on an RTX 2060 6 GB);
+  - **AMD** Radeon RX 6000 series or newer (RDNA 2, 3, 4), with Windows 11 and a current Adrenalin driver, or ROCm on Linux;
+  - **Intel** Arc;
+  - **Apple** silicon Macs.
+
+  With no supported card it still runs on the processor, but each picture takes minutes.
 - **RAM:** 32 GB minimum, 64 GB recommended if you use both Qwen-Image 2.1 and Krea 2.
 - **Disk:** about 15 GB for the default Qwen files, plus about 14 GB for Krea 2 and 9.4 GB for
   Wan 2.2 video.
@@ -154,7 +161,36 @@ models installed (steps 1–2 below). Then start the server (step 3).
   size**, set Initial **32768** MB and Maximum **49152** MB, click **Set**, then **OK**, and
   restart.
 
-## 1. Install ComfyUI-GGUF
+## 1. Install ComfyUI
+
+`setup_comfy` finds your graphics card and installs the matching ComfyUI with everything AetherCanvas
+needs: the ComfyUI-GGUF nodes, and `extra_model_paths.yaml` pointing at this repo's `models/`.
+
+```bash
+setup_comfy.bat            # Windows (or setup_comfy.ps1)
+./setup_comfy.sh           # Linux and macOS
+```
+
+| Your card | Windows | Linux / macOS |
+| --- | --- | --- |
+| NVIDIA RTX 20 series or newer | ComfyUI's portable NVIDIA build (CUDA 13) | PyTorch cu130 |
+| NVIDIA GTX 10 series or older, Tesla P100 | the portable cu126 build | PyTorch cu126 |
+| AMD Radeon RX 6000 or newer | the portable AMD build (AMD's ROCm for Windows) | PyTorch ROCm 7.2 |
+| Intel Arc | the portable Intel build | PyTorch XPU |
+| Apple silicon | - | PyTorch with Metal |
+| none of these | runs on the processor (`--cpu`) | the same |
+
+On Windows it downloads 1.5 to 2 GB and unpacks into `ComfyUI_windows_portable/` here; on Linux and
+macOS it clones ComfyUI into `comfyui/` with its own venv. Either way it writes `comfyui.txt`, which
+`run.bat`, `run.ps1`, `run.sh` and the Models page read to find and start ComfyUI.
+
+- Choose the build yourself: `setup_comfy.bat -Gpu amd` (`nvidia`, `nvidia_cu126`, `amd`, `intel`, `cpu`),
+  or `./setup_comfy.sh amd` (also `mac`).
+- See what it would do first: `setup_comfy.bat -DryRun`, or `DRY_RUN=1 ./setup_comfy.sh`.
+- Already have ComfyUI? Skip this: set `COMFYUI_DIR` to its folder, or run it yourself (also on another
+  PC: set `COMFY_SERVER`), and add the GGUF nodes by hand:
+
+### ComfyUI-GGUF (only if you set up ComfyUI yourself)
 
 Use the leejet fork. It supports Qwen-Image 2.1 natively.
 
