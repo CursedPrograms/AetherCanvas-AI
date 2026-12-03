@@ -11,7 +11,8 @@
 #   AMD Radeon RX 7000 and newer     ComfyUI_windows_portable_amd.7z         (AMD's ROCm for Windows)
 #   AMD Radeon RX 6000 (RDNA 2)      not in that build (checked 2026-12-03: its libraries are gfx110x,
 #                                    gfx115x and gfx120x only, and AMD's Windows PyTorch starts at RX 7000):
-#                                    use Linux (setup_comfy.sh, PyTorch ROCm) or ComfyUI-Zluda
+#                                    use comfyui-rocm (patientx-cfz/comfyui-rocm: Windows ROCm with RDNA 2
+#                                    support), ComfyUI-Zluda, or Linux (setup_comfy.sh, PyTorch ROCm)
 #   Intel Arc                        ComfyUI_windows_portable_intel.7z       (PyTorch XPU)
 #   anything else                    the NVIDIA build, run on the processor (slow, but it works)
 # Then it adds the ComfyUI-GGUF nodes, points ComfyUI at AetherCanvas's models\ folder, and writes
@@ -69,9 +70,10 @@ if ($Build -eq "amd_rdna2") {
     Say "  graphics card : $Card"
     Say "  Radeon RX 6000 cards (RDNA 2) aren't supported by ComfyUI's AMD build for Windows, nor by AMD's" Yellow
     Say "  Windows PyTorch: both start at the RX 7000 series. What works on this card:" Yellow
+    Say "    - Windows: comfyui-rocm (github.com/patientx-cfz/comfyui-rocm), a ComfyUI with ROCm for Windows"
+    Say "      that supports the RX 6000 series; install it, then point AetherCanvas at it with COMFYUI_DIR"
+    Say "    - Windows, the fallback: ComfyUI-Zluda (github.com/patientx/ComfyUI-Zluda)"
     Say "    - Linux: ./setup_comfy.sh amd (PyTorch's ROCm build supports the RX 6000 series)"
-    Say "    - Windows: ComfyUI-Zluda (github.com/patientx/ComfyUI-Zluda) with AMD's HIP SDK; then point"
-    Say "      AetherCanvas at it with COMFYUI_DIR"
     Say "    - Windows, slow: .\setup_comfy.ps1 -Gpu cpu"
     Say "  .\setup_comfy.ps1 -Gpu amd installs the AMD build anyway (it won't find the card)." Yellow
     exit 2
