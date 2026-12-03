@@ -8,7 +8,10 @@
 # It uses ComfyUI's official portable builds, one per card maker, each with its own Python and PyTorch:
 #   NVIDIA RTX 20 series and newer   ComfyUI_windows_portable_nvidia.7z      (CUDA 13)
 #   NVIDIA GTX 10 series and older   ComfyUI_windows_portable_nvidia_cu126.7z (CUDA 12.6; also Tesla P100, Titan V)
-#   AMD Radeon RX 6000 and newer     ComfyUI_windows_portable_amd.7z         (AMD's ROCm for Windows)
+#   AMD Radeon RX 7000 and newer     ComfyUI_windows_portable_amd.7z         (AMD's ROCm for Windows)
+#   AMD Radeon RX 6000 (RDNA 2)      not in that build (checked 2026-12-03: its libraries are gfx110x,
+#                                    gfx115x and gfx120x only, and AMD's Windows PyTorch starts at RX 7000):
+#                                    use Linux (setup_comfy.sh, PyTorch ROCm) or ComfyUI-Zluda
 #   Intel Arc                        ComfyUI_windows_portable_intel.7z       (PyTorch XPU)
 #   anything else                    the NVIDIA build, run on the processor (slow, but it works)
 # Then it adds the ComfyUI-GGUF nodes, points ComfyUI at AetherCanvas's models\ folder, and writes
@@ -47,10 +50,13 @@ function Find-Gpu {
         if ($nv -match "GTX|Quadro [KMP]|Tesla [KMPV]|TITAN (X|V|Xp)\b|GT \d") { return @("nvidia_cu126", $nv) }
         return @("nvidia", $nv)
     }
-    # AMD: ROCm for Windows covers RDNA 2 and newer (RX 6000, 7000, 9000, Radeon PRO W6000+, Ryzen AI Max)
+    # AMD: ComfyUI's AMD build (AMD's ROCm for Windows) covers RDNA 3 and newer (RX 7000, 9000,
+    # Radeon PRO W7000+, Ryzen AI Max). RDNA 2 (RX 6000, PRO W6000) isn't in it.
     $amd = $names | Where-Object { $_ -match "AMD|Radeon" }
-    $rdna = $amd | Where-Object { $_ -match "RX\s*(6[4-9]\d\d|7[6-9]\d\d|9\d{3})|PRO\s+W[679]\d{3}|AI\s+PRO|Radeon\s+80[56]0S|Radeon\s+(7[68]0M|8[4-9]0M)" } | Select-Object -First 1
+    $rdna = $amd | Where-Object { $_ -match "RX\s*(7[6-9]\d\d|9\d{3})|PRO\s+W[79]\d{3}|AI\s+PRO|Radeon\s+80[56]0S|Radeon\s+(7[68]0M|8[4-9]0M)" } | Select-Object -First 1
     if ($rdna) { return @("amd", $rdna) }
+    $rdna2 = $amd | Where-Object { $_ -match "RX\s*6[4-9]\d\d|PRO\s+W6\d{3}" } | Select-Object -First 1
+    if ($rdna2) { return @("amd_rdna2", $rdna2) }
     $arc = $names | Where-Object { $_ -match "Intel.*Arc" } | Select-Object -First 1
     if ($arc) { return @("intel", $arc) }
     if ($amd) { return @("cpu", "$(@($amd)[0]) (too old for AMD's ROCm: RX 6000 or newer is needed)") }
@@ -58,6 +64,18 @@ function Find-Gpu {
 }
 
 if ($Gpu) { $Build = $Gpu; $Card = "(chosen with -Gpu)" } else { $Build, $Card = Find-Gpu }
+if ($Build -eq "amd_rdna2") {
+    Say "AetherCanvas AI - ComfyUI setup" Cyan
+    Say "  graphics card : $Card"
+    Say "  Radeon RX 6000 cards (RDNA 2) aren't supported by ComfyUI's AMD build for Windows, nor by AMD's" Yellow
+    Say "  Windows PyTorch: both start at the RX 7000 series. What works on this card:" Yellow
+    Say "    - Linux: ./setup_comfy.sh amd (PyTorch's ROCm build supports the RX 6000 series)"
+    Say "    - Windows: ComfyUI-Zluda (github.com/patientx/ComfyUI-Zluda) with AMD's HIP SDK; then point"
+    Say "      AetherCanvas at it with COMFYUI_DIR"
+    Say "    - Windows, slow: .\setup_comfy.ps1 -Gpu cpu"
+    Say "  .\setup_comfy.ps1 -Gpu amd installs the AMD build anyway (it won't find the card)." Yellow
+    exit 2
+}
 $Package = if ($Build -eq "cpu") { "nvidia" } else { $Build }
 $Archive = "ComfyUI_windows_portable_$Package.7z"
 $ExtraArgs = if ($Build -eq "cpu") { "--cpu" } else { "" }

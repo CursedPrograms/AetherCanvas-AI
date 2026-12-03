@@ -144,7 +144,7 @@ models installed (steps 1–2 below). Then start the server (step 3).
 
 - **GPU:** 6 GB of VRAM or more, any of:
   - **NVIDIA** GeForce RTX 20 series or newer, or GTX 10 series and older cards such as the Tesla P100 (tested on an RTX 2060 6 GB);
-  - **AMD** Radeon RX 6000 series or newer (RDNA 2, 3, 4), with Windows 11 and a current Adrenalin driver, or ROCm on Linux;
+  - **AMD** Radeon RX 7000 series or newer (RDNA 3, 4) on Windows 11 with a current Adrenalin driver; RX 6000 (RDNA 2) and newer with ROCm on Linux (on Windows, RX 6000 needs ComfyUI-Zluda: ComfyUI's AMD build and AMD's Windows PyTorch start at RX 7000);
   - **Intel** Arc;
   - **Apple** silicon Macs.
 
@@ -175,7 +175,8 @@ setup_comfy.bat            # Windows (or setup_comfy.ps1)
 | --- | --- | --- |
 | NVIDIA RTX 20 series or newer | ComfyUI's portable NVIDIA build (CUDA 13) | PyTorch cu130 |
 | NVIDIA GTX 10 series or older, Tesla P100 | the portable cu126 build | PyTorch cu126 |
-| AMD Radeon RX 6000 or newer | the portable AMD build (AMD's ROCm for Windows) | PyTorch ROCm 7.2 |
+| AMD Radeon RX 7000 or newer | the portable AMD build (AMD's ROCm for Windows) | PyTorch ROCm 7.2 |
+| AMD Radeon RX 6000 | not supported by the AMD build: setup says so and stops (use ComfyUI-Zluda, or Linux) | PyTorch ROCm 7.2 |
 | Intel Arc | the portable Intel build | PyTorch XPU |
 | Apple silicon | - | PyTorch with Metal |
 | none of these | runs on the processor (`--cpu`) | the same |
